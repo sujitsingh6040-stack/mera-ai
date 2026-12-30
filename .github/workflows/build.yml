@@ -180,7 +180,7 @@ jobs:
                       String answer;
                       try {
                           HttpURLConnection c = (HttpURLConnection) new URL(
-                              "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent").openConnection();
+                              "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent").openConnection();
                           c.setRequestMethod("POST");
                           c.setConnectTimeout(15000);
                           c.setReadTimeout(30000);
