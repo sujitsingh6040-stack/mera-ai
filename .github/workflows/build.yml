@@ -32,8 +32,8 @@ jobs:
                   applicationId 'com.mera.jarvis'
                   minSdk 26
                   targetSdk 34
-                  versionCode 2
-                  versionName '1.1'
+                  versionCode 3
+                  versionName '1.2'
               }
           }
           EOF
@@ -182,15 +182,26 @@ jobs:
 
               private boolean handleCommand(String text) {
                   String low = text.toLowerCase(Locale.ROOT);
-                  if (low.contains("youtube") || low.contains("यूट्यूब")) {
-                      return openApp("com.google.android.youtube", "YouTube");
-                  } else if (low.contains("whatsapp") || low.contains("व्हाट्सएप")) {
+                  if (low.contains("youtube") || low.contains("utube") || low.contains("u tube")
+                          || low.contains("यूट्यूब") || low.contains("युटुब") || low.contains("यूटूब")) {
+                      Intent yt = getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");
+                      if (yt != null) {
+                          yt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(yt);
+                      } else {
+                          Intent webYt = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com"));
+                          webYt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(webYt);
+                      }
+                      say("YouTube khol raha hoon");
+                      return true;
+                  } else if (low.contains("whatsapp") || low.contains("व्हाट्सएप") || low.contains("वाट्सएप") || low.contains("व्हाट्सअप")) {
                       return openApp("com.whatsapp", "WhatsApp");
-                  } else if (low.contains("spotify") || low.contains("स्पॉटिफाई")) {
+                  } else if (low.contains("spotify") || low.contains("स्पॉटिफाई") || low.contains("स्पोटिफाई")) {
                       return openApp("com.spotify.music", "Spotify");
                   } else if (low.contains("chrome") || low.contains("क्रोम")) {
                       return openApp("com.android.chrome", "Chrome");
-                  } else if (low.contains("calculator") || low.contains("कैलकुलेटर")) {
+                  } else if (low.contains("calculator") || low.contains("कैलकुलेटर") || low.contains("केलकुलेटर")) {
                       Intent calc = getPackageManager().getLaunchIntentForPackage("com.google.android.calculator");
                       if (calc == null) calc = getPackageManager().getLaunchIntentForPackage("com.android.calculator2");
                       if (calc != null) {
@@ -201,8 +212,9 @@ jobs:
                           say("Calculator nahi mila");
                       }
                       return true;
-                  } else if (low.contains("google") || low.contains("गूगल")) {
+                  } else if (low.contains("google") || low.contains("गूगल") || low.contains("गुगल")) {
                       Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"));
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                       startActivity(i);
                       say("Google khol raha hoon");
                       return true;
