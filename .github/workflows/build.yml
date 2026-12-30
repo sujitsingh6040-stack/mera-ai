@@ -204,7 +204,7 @@ jobs:
                                   .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text");
                           }
                       } catch (Exception e) {
-                          answer = "Jawab nahi mila. Internet check karo.";
+                          answer = "Error: " + e.getClass().getSimpleName() + " " + String.valueOf(e.getMessage()).replace(key, "***");
                       }
                       String result = answer;
                       ui.post(() -> say(result));
