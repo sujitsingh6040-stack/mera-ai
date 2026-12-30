@@ -32,8 +32,8 @@ jobs:
                   applicationId 'com.mera.jarvis'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '1.1'
               }
           }
           EOF
@@ -44,6 +44,16 @@ jobs:
               <queries>
                   <intent><action android:name="android.speech.RecognitionService"/></intent>
                   <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+                  <package android:name="com.google.android.youtube"/>
+                  <package android:name="com.whatsapp"/>
+                  <package android:name="com.spotify.music"/>
+                  <package android:name="com.android.chrome"/>
+                  <package android:name="com.google.android.calculator"/>
+                  <package android:name="com.android.calculator2"/>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN"/>
+                      <category android:name="android.intent.category.LAUNCHER"/>
+                  </intent>
               </queries>
               <application android:label="Jarvis" android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
@@ -63,6 +73,7 @@ jobs:
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
+          import android.net.Uri;
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
@@ -157,6 +168,48 @@ jobs:
                   }
               }
 
+              private boolean openApp(String pkg, String appName) {
+                  Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
+                  if (intent != null) {
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      startActivity(intent);
+                      say(appName + " khol raha hoon");
+                      return true;
+                  }
+                  say(appName + " phone mein nahi mila");
+                  return true;
+              }
+
+              private boolean handleCommand(String text) {
+                  String low = text.toLowerCase(Locale.ROOT);
+                  if (low.contains("youtube") || low.contains("यूट्यूब")) {
+                      return openApp("com.google.android.youtube", "YouTube");
+                  } else if (low.contains("whatsapp") || low.contains("व्हाट्सएप")) {
+                      return openApp("com.whatsapp", "WhatsApp");
+                  } else if (low.contains("spotify") || low.contains("स्पॉटिफाई")) {
+                      return openApp("com.spotify.music", "Spotify");
+                  } else if (low.contains("chrome") || low.contains("क्रोम")) {
+                      return openApp("com.android.chrome", "Chrome");
+                  } else if (low.contains("calculator") || low.contains("कैलकुलेटर")) {
+                      Intent calc = getPackageManager().getLaunchIntentForPackage("com.google.android.calculator");
+                      if (calc == null) calc = getPackageManager().getLaunchIntentForPackage("com.android.calculator2");
+                      if (calc != null) {
+                          calc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          startActivity(calc);
+                          say("Calculator khol raha hoon");
+                      } else {
+                          say("Calculator nahi mila");
+                      }
+                      return true;
+                  } else if (low.contains("google") || low.contains("गूगल")) {
+                      Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"));
+                      startActivity(i);
+                      say("Google khol raha hoon");
+                      return true;
+                  }
+                  return false;
+              }
+
               private void heard(String text) {
                   String low = text.toLowerCase(Locale.ROOT);
                   if (!awake) {
@@ -168,6 +221,7 @@ jobs:
                   }
                   awake = false;
                   show("Aap: " + text);
+                  if (handleCommand(text)) return;
                   ask(text);
               }
 
