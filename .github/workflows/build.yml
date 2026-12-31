@@ -32,8 +32,8 @@ jobs:
                   applicationId 'com.mera.jarvis'
                   minSdk 26
                   targetSdk 34
-                  versionCode 4
-                  versionName '2.0'
+                  versionCode 1
+                  versionName '1.0'
               }
           }
           EOF
@@ -41,22 +41,14 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <queries>
+                  <package android:name="com.google.android.youtube"/>
+                  <package android:name="com.spotify.music"/>
+                  <package android:name="com.sec.android.app.popupcalculator"/>
+                  <package android:name="com.google.android.calculator"/>
+                  <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
                   <intent><action android:name="android.speech.RecognitionService"/></intent>
                   <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
-                  <package android:name="com.google.android.youtube"/>
-                  <package android:name="com.whatsapp"/>
-                  <package android:name="com.spotify.music"/>
-                  <package android:name="com.android.chrome"/>
-                  <package android:name="com.google.android.calculator"/>
-                  <package android:name="com.android.calculator2"/>
-                  <intent>
-                      <action android:name="android.intent.action.MAIN"/>
-                      <category android:name="android.intent.category.LAUNCHER"/>
-                  </intent>
               </queries>
               <application android:label="Jarvis" android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
@@ -65,63 +57,67 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
                   </activity>
-                  <service
-                      android:name=".JarvisService"
-                      android:enabled="true"
-                      android:exported="false"
-                      android:foregroundServiceType="microphone"/>
               </application>
           </manifest>
           EOF
-          cat > app/src/main/java/com/mera/jarvis/JarvisService.java <<'EOF'
+          cat > app/src/main/java/com/mera/jarvis/MainActivity.java <<'EOF'
           package com.mera.jarvis;
 
           import android.Manifest;
-          import android.app.Notification;
-          import android.app.NotificationChannel;
-          import android.app.NotificationManager;
-          import android.app.PendingIntent;
-          import android.app.Service;
+          import android.app.Activity;
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
-          import android.content.pm.ServiceInfo;
           import android.net.Uri;
-          import android.os.Build;
           import android.os.Bundle;
           import android.os.Handler;
-          import android.os.IBinder;
           import android.os.Looper;
-          import android.speech.RecognitionListener;
-          import android.speech.RecognizerIntent;
-          import android.speech.SpeechRecognizer;
+          import android.speech.*;
           import android.speech.tts.TextToSpeech;
           import android.speech.tts.UtteranceProgressListener;
-          import java.io.BufferedReader;
-          import java.io.InputStreamReader;
-          import java.io.OutputStream;
+          import android.view.WindowManager;
+          import android.widget.*;
+          import java.io.*;
           import java.net.HttpURLConnection;
           import java.net.URL;
-          import java.util.ArrayList;
-          import java.util.Locale;
-          import org.json.JSONArray;
-          import org.json.JSONObject;
+          import java.util.*;
+          import org.json.*;
 
-          public class JarvisService extends Service implements RecognitionListener {
-              public static final String ACTION_LOG = "com.mera.jarvis.LOG";
-              private static final String CHANNEL_ID = "jarvis_channel";
+          public class MainActivity extends Activity implements RecognitionListener {
               private final Handler ui = new Handler(Looper.getMainLooper());
               private final Runnable listen = this::startListening;
               private SpeechRecognizer ear;
               private TextToSpeech voice;
               private SharedPreferences prefs;
-              private boolean busy, awake, running;
+              private EditText keyBox;
+              private TextView log;
+              private boolean visible, busy, awake;
 
-              @Override
-              public void onCreate() {
-                  super.onCreate();
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
-                  createNotificationChannel();
+                  LinearLayout page = new LinearLayout(this);
+                  page.setOrientation(LinearLayout.VERTICAL);
+                  page.setPadding(40, 80, 40, 40);
+                  keyBox = new EditText(this);
+                  keyBox.setHint("Gemini API key yahan daalo");
+                  keyBox.setInputType(129);
+                  keyBox.setText(prefs.getString("key", ""));
+                  Button save = new Button(this);
+                  save.setText("Key save karo");
+                  save.setOnClickListener(v -> {
+                      prefs.edit().putString("key", keyBox.getText().toString().trim()).apply();
+                      show("Key save ho gayi. Ab bolo: Jarvis");
+                  });
+                  log = new TextView(this);
+                  log.setTextSize(20);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(log);
+                  page.addView(keyBox);
+                  page.addView(save);
+                  page.addView(scroll);
+                  setContentView(page);
                   voice = new TextToSpeech(this, status -> {
                       if (status == TextToSpeech.SUCCESS) voice.setLanguage(new Locale("hi", "IN"));
                   });
@@ -130,62 +126,24 @@ jobs:
                       public void onDone(String id) { ui.post(() -> { busy = false; again(); }); }
                       public void onError(String id) { onDone(id); }
                   });
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                      requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
                   if (SpeechRecognizer.isRecognitionAvailable(this)) {
                       ear = SpeechRecognizer.createSpeechRecognizer(this);
                       ear.setRecognitionListener(this);
-                  } else {
-                      sendLog("Phone mein speech service nahi mili. Google app update karo.");
-                  }
+                      show("Bolo: Jarvis");
+                  } else show("Phone mein speech service nahi mili. Google app update karo.");
               }
 
-              @Override
-              public int onStartCommand(Intent intent, int flags, int startId) {
-                  Notification n = buildNotification("Jarvis background mein sun raha hai...");
-                  if (Build.VERSION.SDK_INT >= 34) {
-                      startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-                  } else {
-                      startForeground(1, n);
-                  }
-                  running = true;
-                  sendLog("Background service shuru ho gayi. Bolo: Jarvis");
-                  again();
-                  return START_STICKY;
-              }
-
-              private void createNotificationChannel() {
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      NotificationChannel ch = new NotificationChannel(
-                          CHANNEL_ID, "Jarvis Background Service", NotificationManager.IMPORTANCE_LOW);
-                      getSystemService(NotificationManager.class).createNotificationChannel(ch);
-                  }
-              }
-
-              private Notification buildNotification(String text) {
-                  Intent open = new Intent(this, MainActivity.class);
-                  PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
-                  return new Notification.Builder(this, CHANNEL_ID)
-                      .setContentTitle("Jarvis Active")
-                      .setContentText(text)
-                      .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                      .setContentIntent(pi)
-                      .setOngoing(true)
-                      .build();
-              }
-
-              private void sendLog(String msg) {
-                  Intent i = new Intent(ACTION_LOG);
-                  i.setPackage(getPackageName());
-                  i.putExtra("msg", msg);
-                  sendBroadcast(i);
-              }
+              private void show(String t) { log.append(t + "\n\n"); }
 
               private void again() {
                   ui.removeCallbacks(listen);
-                  if (running && !busy) ui.postDelayed(listen, 800);
+                  if (visible && !busy) ui.postDelayed(listen, 600);
               }
 
               private void startListening() {
-                  if (ear == null || !running || busy) return;
+                  if (ear == null || !visible || busy) return;
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
                   Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                   i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -198,65 +156,11 @@ jobs:
                   busy = true;
                   ui.removeCallbacks(listen);
                   if (ear != null) ear.cancel();
-                  sendLog("Jarvis: " + t);
+                  show("Jarvis: " + t);
                   if (voice.speak(t, TextToSpeech.QUEUE_FLUSH, null, "j") != TextToSpeech.SUCCESS) {
                       busy = false;
                       again();
                   }
-              }
-
-              private boolean openApp(String pkg, String appName) {
-                  Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
-                  if (intent != null) {
-                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                      startActivity(intent);
-                      say(appName + " khol raha hoon");
-                      return true;
-                  }
-                  say(appName + " phone mein nahi mila");
-                  return true;
-              }
-
-              private boolean handleCommand(String text) {
-                  String low = text.toLowerCase(Locale.ROOT);
-                  if (low.contains("youtube") || low.contains("utube") || low.contains("u tube")
-                          || low.contains("यूट्यूब") || low.contains("युटुब") || low.contains("यूटूब")) {
-                      Intent yt = getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");
-                      if (yt != null) {
-                          yt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                          startActivity(yt);
-                      } else {
-                          Intent webYt = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com"));
-                          webYt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                          startActivity(webYt);
-                      }
-                      say("YouTube khol raha hoon");
-                      return true;
-                  } else if (low.contains("whatsapp") || low.contains("व्हाट्सएप") || low.contains("वाट्सएप") || low.contains("व्हाट्सअप")) {
-                      return openApp("com.whatsapp", "WhatsApp");
-                  } else if (low.contains("spotify") || low.contains("स्पॉटिफाई") || low.contains("स्पोटिफाई")) {
-                      return openApp("com.spotify.music", "Spotify");
-                  } else if (low.contains("chrome") || low.contains("क्रोम")) {
-                      return openApp("com.android.chrome", "Chrome");
-                  } else if (low.contains("calculator") || low.contains("कैलकुलेटर") || low.contains("केलकुलेटर")) {
-                      Intent calc = getPackageManager().getLaunchIntentForPackage("com.google.android.calculator");
-                      if (calc == null) calc = getPackageManager().getLaunchIntentForPackage("com.android.calculator2");
-                      if (calc != null) {
-                          calc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                          startActivity(calc);
-                          say("Calculator khol raha hoon");
-                      } else {
-                          say("Calculator nahi mila");
-                      }
-                      return true;
-                  } else if (low.contains("google") || low.contains("गूगल") || low.contains("गुगल")) {
-                      Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"));
-                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                      startActivity(i);
-                      say("Google khol raha hoon");
-                      return true;
-                  }
-                  return false;
               }
 
               private void heard(String text) {
@@ -269,16 +173,78 @@ jobs:
                       text = rest;
                   }
                   awake = false;
-                  sendLog("Aap: " + text);
-                  if (handleCommand(text)) return;
+                  show("Aap: " + text);
+                  if (command(text)) { again(); return; }
                   ask(text);
+              }
+
+              private static boolean has(String t, String... words) {
+                  for (String w : words) if (t.contains(w)) return true;
+                  return false;
+              }
+
+              private boolean go(Intent i) {
+                  if (i == null) return false;
+                  try { startActivity(i); return true; } catch (Exception e) { return false; }
+              }
+
+              private boolean app(String pkg) { return go(getPackageManager().getLaunchIntentForPackage(pkg)); }
+
+              private boolean command(String text) {
+                  String t = text.toLowerCase(Locale.ROOT);
+                  boolean spotify = has(t, "spotify", "स्पॉटिफाई", "स्पोटिफाई", "स्पॉटिफ़ाई", "स्पॉटीफाई");
+                  boolean youtube = has(t, "youtube", "you tube", "यूट्यूब", "यू ट्यूब");
+                  boolean play = has(t, "बजाओ", "बजा दो", "चलाओ", "चला दो", "लगाओ", "सर्च", "bajao", "chalao", "play", "search");
+                  boolean open = has(t, "खोलो", "खोल दो", "ओपन", "kholo", "open");
+                  boolean song = has(t, "गाना", "गाने", "song", "gana");
+                  if (play && (spotify || youtube || song)) {
+                      List<String> skip = Arrays.asList(("spotify स्पॉटिफाई स्पोटिफाई स्पॉटिफ़ाई स्पॉटीफाई youtube you tube यूट्यूब यू ट्यूब "
+                          + "पर पे में को से गाना गाने song gana बजाओ बजा दो चलाओ चला लगाओ सर्च करो play search on pe par bajao chalao").split(" "));
+                      StringBuilder b = new StringBuilder();
+                      for (String w : t.split(" ")) if (!skip.contains(w)) b.append(w).append(' ');
+                      String q = b.toString().trim();
+                      boolean ok;
+                      if (youtube) {
+                          ok = q.isEmpty() ? app("com.google.android.youtube") : go(new Intent(Intent.ACTION_VIEW,
+                              Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))));
+                      } else if (q.isEmpty()) {
+                          ok = app("com.spotify.music");
+                      } else {
+                          Intent i = new Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH");
+                          i.setPackage("com.spotify.music");
+                          i.putExtra("query", q);
+                          ok = go(i) || go(new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(q))));
+                      }
+                      if (!ok) say("Yeh app nahi khul paya");
+                      return true;
+                  }
+                  if (!open) return false;
+                  boolean ok = false;
+                  if (youtube) ok = app("com.google.android.youtube");
+                  else if (spotify) ok = app("com.spotify.music");
+                  else if (has(t, "calculator", "कैलकुलेटर", "कैलक्यूलेटर"))
+                      ok = app("com.sec.android.app.popupcalculator") || app("com.google.android.calculator")
+                          || go(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR));
+                  else if (has(t, "camera", "कैमरा")) ok = go(new Intent("android.media.action.STILL_IMAGE_CAMERA"));
+                  else if (has(t, "setting", "सेटिंग")) ok = go(new Intent("android.settings.SETTINGS"));
+                  else {
+                      String n = t.replace("व्हाट्सएप", "whatsapp").replace("व्हाट्सऐप", "whatsapp").replace("फेसबुक", "facebook")
+                          .replace("इंस्टाग्राम", "instagram").replace("क्रोम", "chrome");
+                      Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                      for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(main, 0)) {
+                          String label = r.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT);
+                          if (label.length() > 2 && n.contains(label) && !label.equals("jarvis")) { ok = app(r.activityInfo.packageName); break; }
+                      }
+                  }
+                  if (!ok) say("Yeh app nahi mila");
+                  return true;
               }
 
               private void ask(String q) {
                   String key = prefs.getString("key", "");
                   if (key.isEmpty()) { say("Pehle API key save karo"); return; }
                   busy = true;
-                  if (ear != null) ear.cancel();
+                  ear.cancel();
                   new Thread(() -> {
                       String answer;
                       try {
@@ -318,7 +284,10 @@ jobs:
                   ArrayList<String> list = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                   if (list == null || list.isEmpty()) again(); else heard(list.get(0));
               }
-              @Override public void onError(int error) { again(); }
+              @Override public void onError(int error) {
+                  if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) show("Mic ki permission do.");
+                  else again();
+              }
               public void onReadyForSpeech(Bundle p) {}
               public void onBeginningOfSpeech() {}
               public void onRmsChanged(float v) {}
@@ -327,122 +296,19 @@ jobs:
               public void onPartialResults(Bundle p) {}
               public void onEvent(int t, Bundle p) {}
 
-              @Override
-              public void onDestroy() {
-                  running = false;
-                  ui.removeCallbacks(listen);
-                  if (ear != null) ear.destroy();
-                  if (voice != null) voice.shutdown();
-                  super.onDestroy();
-              }
-
-              @Override public IBinder onBind(Intent intent) { return null; }
-          }
-          EOF
-          cat > app/src/main/java/com/mera/jarvis/MainActivity.java <<'EOF'
-          package com.mera.jarvis;
-
-          import android.Manifest;
-          import android.app.Activity;
-          import android.content.BroadcastReceiver;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.IntentFilter;
-          import android.content.SharedPreferences;
-          import android.content.pm.PackageManager;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.widget.Button;
-          import android.widget.EditText;
-          import android.widget.LinearLayout;
-          import android.widget.ScrollView;
-          import android.widget.TextView;
-          import java.util.ArrayList;
-
-          public class MainActivity extends Activity {
-              private SharedPreferences prefs;
-              private EditText keyBox;
-              private TextView log;
-              private final BroadcastReceiver receiver = new BroadcastReceiver() {
-                  @Override public void onReceive(Context c, Intent i) {
-                      String msg = i.getStringExtra("msg");
-                      if (msg != null) show(msg);
-                  }
-              };
-
-              @Override protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
-                  LinearLayout page = new LinearLayout(this);
-                  page.setOrientation(LinearLayout.VERTICAL);
-                  page.setPadding(40, 80, 40, 40);
-
-                  keyBox = new EditText(this);
-                  keyBox.setHint("Gemini API key yahan daalo");
-                  keyBox.setInputType(129);
-                  keyBox.setText(prefs.getString("key", ""));
-
-                  Button save = new Button(this);
-                  save.setText("Key save karo");
-                  save.setOnClickListener(v -> {
-                      prefs.edit().putString("key", keyBox.getText().toString().trim()).apply();
-                      show("Key save ho gayi.");
-                  });
-
-                  Button startBtn = new Button(this);
-                  startBtn.setText("Background Jarvis Start Karo");
-                  startBtn.setOnClickListener(v -> startJarvis());
-
-                  Button stopBtn = new Button(this);
-                  stopBtn.setText("Jarvis Band Karo");
-                  stopBtn.setOnClickListener(v -> {
-                      stopService(new Intent(this, JarvisService.class));
-                      show("Jarvis background service band ho gayi.");
-                  });
-
-                  log = new TextView(this);
-                  log.setTextSize(18);
-                  ScrollView scroll = new ScrollView(this);
-                  scroll.addView(log);
-
-                  page.addView(keyBox);
-                  page.addView(save);
-                  page.addView(startBtn);
-                  page.addView(stopBtn);
-                  page.addView(scroll);
-                  setContentView(page);
-
-                  ArrayList<String> perms = new ArrayList<>();
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-                      perms.add(Manifest.permission.RECORD_AUDIO);
-                  if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                      perms.add(Manifest.permission.POST_NOTIFICATIONS);
-                  if (!perms.isEmpty()) requestPermissions(perms.toArray(new String[0]), 1);
-                  else startJarvis();
-              }
-
-              private void startJarvis() {
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      show("Pehle mic ki permission allow karo.");
-                      return;
-                  }
-                  Intent s = new Intent(this, JarvisService.class);
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(s);
-                  else startService(s);
-              }
-
-              private void show(String t) { log.append(t + "\n\n"); }
-
-              @Override protected void onResume() {
-                  super.onResume();
-                  IntentFilter f = new IntentFilter(JarvisService.ACTION_LOG);
-                  if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
-                  else registerReceiver(receiver, f);
-              }
-
+              @Override protected void onResume() { super.onResume(); visible = true; again(); }
               @Override protected void onPause() {
                   super.onPause();
-                  try { unregisterReceiver(receiver); } catch (Exception ignored) {}
+                  visible = false;
+                  ui.removeCallbacks(listen);
+                  if (ear != null) ear.cancel();
+                  voice.stop();
+                  busy = false;
+              }
+              @Override protected void onDestroy() {
+                  if (ear != null) ear.destroy();
+                  voice.shutdown();
+                  super.onDestroy();
               }
           }
           EOF
